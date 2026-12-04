@@ -3710,7 +3710,10 @@ let dressSel = 0;
 
 function syncDress(p) {
   const d = !p.bz && p.dressIdx >= 0 ? DRESSES[p.dressIdx] || null : null;
-  if ((p.dress || null) !== d) p.setDress(d);
+  if ((p.dress || null) === d) return;
+  // 가게 안에서 다른 옷으로 갈아입으면 반짝
+  if (p.dress && d) W.sparkle(p.headWorld(new THREE.Vector3()));
+  p.setDress(d);
 }
 
 // 미리보기 그림. 윗도리, 퍼진 치마, 숄, 망사 다리
@@ -3752,12 +3755,27 @@ function buildDressSheet() {
   }
 }
 
-function openDress() {
+// change 면 아래 '의상' 버튼으로 연 것. 닫을 수 있고 풍순이 인사는 없다
+function openDress(change = false) {
   dressSel = me.dressIdx >= 0 ? me.dressIdx : lastDressIdx;
   buildDressSheet();
+  $('#dressTitle').textContent = change ? '의상 변경' : '오늘의 드레스를 골라주세요';
+  $('#dressClose').hidden = !change;
+  $('#dressGo').textContent = change ? '이 옷으로 갈아입기' : '이 옷으로 할게요';
   $('#dressSheet').classList.add('show');
-  say(server, '어서 오세요~ 오늘의 드레스를 골라주세요!', 3);
+  if (!change) say(server, '어서 오세요~ 오늘의 드레스를 골라주세요!', 3);
 }
+$('#dressClose').onclick = () => $('#dressSheet').classList.remove('show');
+// 가게 아래 버튼 '의상'. 열려 있으면 닫는다
+$('#bDress').onclick = () => {
+  if (me.bz || tennisOn) return;
+  if ($('#dressSheet').classList.contains('show')) {
+    // 입장할 때 꼭 고르는 창은 버튼으로 닫지 않는다
+    if (!$('#dressClose').hidden) $('#dressSheet').classList.remove('show');
+    return;
+  }
+  openDress(true);
+};
 
 function setMyDress(i) {
   me.dressIdx = i;
@@ -3773,7 +3791,9 @@ function setMyDress(i) {
 $('#dressGo').onclick = () => {
   $('#dressSheet').classList.remove('show');
   if (me.bz) return;
+  const same = dressPicked && me.dressIdx === dressSel;
   setMyDress(dressSel);
+  if (same) return;
   const d = DRESSES[dressSel];
   toast(d.name + (d.kind === 'party' ? ' 드레스로 갈아입었어요' : ' 차림으로 갈아입었어요'));
 };
