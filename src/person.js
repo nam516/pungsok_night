@@ -464,6 +464,52 @@ function fishnetTexture() {
   return fishnetTex;
 }
 
+// 드레스 천. 스팽글은 반짝이 점무늬, 벨벳은 무광, 그 밖엔 반질한 새틴
+const sequinMats = new Map();
+function dressMat(color, d) {
+  if (d.sequin) {
+    if (!sequinMats.has(color)) {
+      const t = sequinTexture(color);
+      sequinMats.set(color, new THREE.MeshStandardMaterial({ map: t, metalness: 0.45, roughness: 0.3, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12 }));
+    }
+    return sequinMats.get(color);
+  }
+  if (d.velvet) return mat(color, { roughness: 1, emissive: new THREE.Color(color).multiplyScalar(0.15).getHex() });
+  return mat(color, { metalness: 0.35, roughness: 0.35 });
+}
+
+// 드레스에 같이 쓰는 호피·망사 재질
+let leopardMat = null;
+let fishnetMat = null;
+
+// 스팽글 무늬. 색마다 한 장씩
+const sequinTex = new Map();
+function sequinTexture(color) {
+  if (sequinTex.has(color)) return sequinTex.get(color);
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const base = new THREE.Color(color);
+  g.fillStyle = '#' + base.getHexString();
+  g.fillRect(0, 0, 64, 64);
+  for (let y = 0; y < 8; y++)
+    for (let x = 0; x < 8; x++) {
+      // 칸마다 밝기를 조금씩 달리해 반짝이게
+      const k = ((x * 7 + y * 13) % 5) / 4;
+      const col = base.clone().lerp(new THREE.Color(0xffffff), 0.1 + k * 0.45);
+      g.fillStyle = '#' + col.getHexString();
+      g.beginPath();
+      g.arc(x * 8 + 4 + (y % 2) * 2, y * 8 + 4, 2.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 2);
+  sequinTex.set(color, t);
+  return t;
+}
+
 // 호피 무늬. 미니스커트에 쓴다
 let leopardTex = null;
 function leopardTexture() {
@@ -623,6 +669,8 @@ export class Person {
     torso.position.y = 0.13;
     torso.scale.set(1.05, 1, 0.9);
     this.torso.add(torso);
+    this.torsoMesh = torso;
+    this.hipBall = hipBall;
     if (staff && !outfit) {
       const apron = new THREE.Mesh(G.apron, mat(0x2d4a33));
       apron.position.set(0, 0.07, 0.115);
@@ -684,11 +732,14 @@ export class Person {
     this.armR = arm(-1);
 
     // 다리
+    this.legMeshes = [];
+    this.feet = [];
     const leg = (side) => {
       const hp = new THREE.Group();
       hp.position.set(0.07 * side, 0, 0);
       this.hips.add(hp);
       const th = new THREE.Mesh(G.thigh, legM);
+      this.legMeshes.push(th);
       if (legM === pantsM) this.pantsParts.push(th);
       th.position.y = -0.06;
       hp.add(th);
@@ -696,6 +747,7 @@ export class Person {
       kn.position.y = -0.12;
       hp.add(kn);
       const sh = new THREE.Mesh(G.shin, legM);
+      this.legMeshes.push(sh);
       if (legM === pantsM) this.pantsParts.push(sh);
       sh.position.y = -0.05;
       kn.add(sh);
@@ -703,6 +755,7 @@ export class Person {
       ft.scale.set(0.06, 0.042, 0.09);
       ft.position.set(0, -0.115, 0.025);
       kn.add(ft);
+      this.feet.push(ft);
       return { hp, kn };
     };
     this.legL = leg(1);
@@ -904,6 +957,7 @@ export class Person {
 
   // 머리 모양. 꾸미기로 바꿀 수 있게 따로 묶어 둔다
   buildHair(style, color) {
+    this.hairStyle = style;
     if (this.hairGroup) this.headShape.remove(this.hairGroup);
     const g = new THREE.Group();
     const hairM = mat(color, { roughness: 0.55 });
@@ -1075,12 +1129,139 @@ export class Person {
 
   // 꾸미기 적용. { style, hair, shirt, pants, acc }
   setLook(look) {
+    // 드레스를 입고 있으면 벗기고 바꾼 뒤 다시 입힌다
+    const d = this.dress;
+    if (d) this.setDress(null);
     this.buildHair(look.style, look.hair);
     this.buildAcc(look.acc || 'none');
     const sm = mat(look.shirt);
     const pm = mat(look.pants);
     for (const m of this.shirtParts) m.material = sm;
     for (const m of this.pantsParts) m.material = pm;
+    if (d) this.setDress(d);
+  }
+
+  // 산타 모자. 빨간 원뿔 끝을 살짝 꺾고 흰 털 테두리와 방울을 단다
+  setSantaHat(on) {
+    if (this.santaHat) {
+      this.headShape.remove(this.santaHat);
+      this.santaHat = null;
+    }
+    if (!on) return;
+    const g = new THREE.Group();
+    const red = mat(0xc8102e, { roughness: 0.75 });
+    const fur = mat(0xf8f6f0, { roughness: 1 });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.3, 20), red);
+    cone.position.y = 0.15;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 14), red);
+    tip.position.set(-0.07, 0.31, 0);
+    tip.rotation.z = 1.0;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), fur);
+    ball.position.set(-0.15, 0.33, 0);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 10, 28), fur);
+    band.rotation.x = Math.PI / 2;
+    g.add(cone, tip, ball, band);
+    // 올림머리는 높아서 조금 더 올려 쓴다
+    g.position.set(0, this.hairStyle === 'madam' ? 0.24 : 0.17, -0.02);
+    g.rotation.x = -0.15;
+    g.traverse((o) => o.isMesh && (o.castShadow = true));
+    this.headShape.add(g);
+    this.santaHat = g;
+  }
+
+  // 풍속의 밤 옷(looks.js DRESSES 하나). null 이면 원래 옷으로 되돌린다
+  // 몸통·다리·신발 재질을 바꾸고 치마, 숄, 장신구를 덧붙인다. 바꾼 재질은 기억했다가 벗을 때 돌려놓는다
+  setDress(d) {
+    if (this.dressParts) {
+      for (const m of this.dressParts) if (m.parent) m.parent.remove(m);
+      for (const [m, mt] of this.dressSaved) m.material = mt;
+    }
+    this.dressParts = null;
+    this.dressSaved = null;
+    this.dress = d || null;
+    if (!d) return;
+    const saved = new Map();
+    const put = (m, mt) => {
+      if (!saved.has(m)) saved.set(m, m.material);
+      m.material = mt;
+    };
+    const parts = [];
+    const add = (parent, m) => {
+      m.castShadow = true;
+      parent.add(m);
+      parts.push(m);
+      return m;
+    };
+    const topM = dressMat(d.top, d);
+    const skirtM = d.skirt === 'leopard' ? (leopardMat ||= new THREE.MeshStandardMaterial({ map: leopardTexture(), roughness: 0.6 })) : d.skirt === d.top ? topM : dressMat(d.skirt, d);
+    put(this.torsoMesh, topM);
+    put(this.hipBall, skirtM);
+    // 민소매
+    for (const a of [this.armL, this.armR]) {
+      put(a.up, this.skinM);
+      put(a.fo, this.skinM);
+    }
+    const legM = d.legs === 'fishnet' ? (fishnetMat ||= new THREE.MeshStandardMaterial({ map: fishnetTexture(), roughness: 0.6 })) : d.legs === 'skin' ? this.skinM : mat(d.legs, { roughness: 0.45 });
+    for (const m of this.legMeshes) put(m, legM);
+    const shoeM = mat(d.shoes, { metalness: 0.3, roughness: 0.35 });
+    for (const f of this.feet) put(f, shoeM);
+
+    // 퍼지는 치마
+    const skirt = add(this.hips, new THREE.Mesh(new THREE.CylinderGeometry(0.13, d.flare, d.len, 24), skirtM));
+    skirt.position.y = -0.04 - (d.len - 0.12) / 2;
+    const gold = mat(0xd9a93a, { metalness: 0.6, roughness: 0.4 });
+    if (d.belt) {
+      const belt = add(this.hips, new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.008, 6, 28), mat(d.belt, { metalness: 0.6, roughness: 0.4 })));
+      belt.rotation.x = Math.PI / 2;
+      belt.position.y = 0.035;
+    }
+    // 깃털 숄. 작은 공을 어깨에 둘러 복슬복슬하게
+    if (d.boa) {
+      const boaM = mat(d.boa, { roughness: 1 });
+      const boaGeo = new THREE.SphereGeometry(0.038, 8, 6);
+      for (let i = 0; i < 30; i++) {
+        const a = (i / 30) * Math.PI * 2;
+        const front = Math.max(0, Math.sin(a));
+        const puff = add(this.torso, new THREE.Mesh(boaGeo, boaM));
+        puff.position.set(Math.cos(a) * 0.15, 0.245 - front * 0.05 + Math.sin(i * 7.3) * 0.01, Math.sin(a) * 0.12);
+        puff.scale.setScalar(0.85 + ((i * 37) % 10) * 0.04);
+      }
+    }
+    if (d.pearls) {
+      const pearlM = mat(0xfff8ee, { roughness: 0.35 });
+      const pearlGeo = new THREE.SphereGeometry(0.014, 8, 6);
+      for (let i = 0; i < 11; i++) {
+        const a = Math.PI * (0.15 + (0.7 * i) / 10);
+        const pearl = add(this.torso, new THREE.Mesh(pearlGeo, pearlM));
+        pearl.position.set(Math.cos(a) * 0.08, 0.17 - Math.sin(a) * 0.05, 0.11 + Math.sin(a) * 0.02);
+      }
+    }
+    // 금 귀걸이. 마담 차림은 크게
+    const big = d.kind === 'madam';
+    const hoopGeo = new THREE.TorusGeometry(big ? 0.045 : 0.035, big ? 0.008 : 0.006, 6, 16);
+    for (const sx of [-1, 1]) {
+      const hoop = add(this.headShape, new THREE.Mesh(hoopGeo, gold));
+      hoop.position.set(0.255 * sx, -0.1, 0.02);
+      hoop.rotation.y = Math.PI / 2;
+    }
+    // 머리꽃
+    if (d.flower) {
+      const flower = new THREE.Group();
+      const petalM = mat(d.flower, { roughness: 0.6 });
+      const petalGeo = new THREE.SphereGeometry(0.035, 8, 6);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const petal = new THREE.Mesh(petalGeo, petalM);
+        petal.position.set(Math.cos(a) * 0.035, Math.sin(a) * 0.035, 0);
+        flower.add(petal);
+      }
+      flower.add(new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), gold));
+      flower.position.set(0.2, 0.17, 0.12);
+      flower.rotation.y = 0.6;
+      add(this.headShape, flower);
+    }
+    this.dressParts = parts;
+    this.dressSaved = saved;
   }
 
   get pos() {

@@ -7,13 +7,14 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, TABLE_H } from './world.js';
+import { buildXmas } from './xmas.js';
 import { Person } from './person.js';
 import { placeDish, placeBottles, makeDish, MENU } from './dishes.js';
 import { createSound } from './sound.js';
 import { planPath } from './path.js';
 import { pushOut } from './person.js';
 import { createNet } from './net.js';
-import { LOOK_OPTS, lookFromIdx, encodeLook, decodeLook, defaultLookIdx } from './looks.js';
+import { LOOK_OPTS, lookFromIdx, encodeLook, decodeLook, defaultLookIdx, DRESSES } from './looks.js';
 import { STAT_LABELS, emptyStats, soloTitle, roomTitles, packStats, unpackStats } from './titles.js';
 import { GAMES, createGames } from './games.js';
 import { createTennis } from './tennis.js';
@@ -89,6 +90,8 @@ const MULTI = !!(NET_URL && NET_KEY) || LOCAL_NET;
 const MY_ID = Math.random().toString(36).slice(2, 10);
 
 const W = buildWorld(scene);
+// 연말 파티 장식
+const XMAS = buildXmas(scene, W);
 // 나는 쫓겨날 때 입구 밖까지 걸어 나갈 수 있다. 누른 곳은 여전히 실내(W.bounds)로 제한한다
 const ME_BOUNDS = { ...W.bounds, z1: 8.6 };
 const sound = createSound();
@@ -194,6 +197,15 @@ try {
 
 // 나
 const me = addPerson({ ...lookFromIdx(myLookIdx) });
+// 풍속의 밤 옷. 가게에 있을 때만 입는다. 지난번 고른 것은 다음에 고를 때 미리 골라 둔다
+me.dressIdx = -1;
+let lastDressIdx = 0;
+try {
+  const v = parseInt(localStorage.getItem('pungsok-dress'), 10);
+  if (v >= 0 && v < DRESSES.length) lastDressIdx = v;
+} catch (e) {}
+// 이번에 가게 들어오면서 옷을 골랐는지. 빌딩으로 가면 다시 false
+let dressPicked = false;
 // 오늘의 기록
 const stats = emptyStats();
 me.isMe = true;
@@ -237,6 +249,8 @@ const YEIL_OPTS = { name: '김예일', hair: 0x3a2418, style: 'long', shirt: 0xf
 const yeil = addPerson(YEIL_OPTS);
 const YEIL_HOME = { x: 4.6, z: -5.5 };
 yeil.root.position.set(YEIL_HOME.x, 0, YEIL_HOME.z);
+// 연말이라 가게 직원 셋은 산타 모자
+for (const p of [bartender, server, yeil]) p.setSantaHat(true);
 yeil.speed = 2.2;
 yeil.jobs = [];
 yeil.job = null;
@@ -835,7 +849,7 @@ function bartenderUpdate(dt) {
       bartender.timer = rnd(5, 9);
       staffDo(bartender, 'humph', pick(SASS), 2, Math.random() < 0.5);
     } else if (Math.random() < 0.5) {
-      staffDo(bartender, 'wave', pick(['어서오세요~', '편하게 계세요', '오늘 밤도 좋네요', '풍순아~ 쉬엄쉬엄 해~']), 2);
+      staffDo(bartender, 'wave', pick(['어서오세요~', '편하게 계세요', '오늘 밤도 좋네요', '풍순아~ 쉬엄쉬엄 해~', '메리 크리스마스~!', '올 한 해 수고 많으셨어요~', '연말엔 역시 풍속의 밤이지!']), 2);
     } else staffDo(bartender, 'talk', null);
   }
 }
@@ -2961,7 +2975,7 @@ function onNetStatus(st) {
 }
 
 function heartbeat() {
-  send('hi', { n: myName, j: joinedAt, x: +me.pos.x.toFixed(2), z: +me.pos.z.toFixed(2), s: seatKey(me.seat), dr: me.drinks, lk: encodeLook(myLookIdx), st: packStats(stats), bz: me.bz || '', os: me.officeSeat ? me.officeSeat.id : '' });
+  send('hi', { n: myName, j: joinedAt, x: +me.pos.x.toFixed(2), z: +me.pos.z.toFixed(2), s: seatKey(me.seat), dr: me.drinks, lk: encodeLook(myLookIdx), st: packStats(stats), bz: me.bz || '', os: me.officeSeat ? me.officeSeat.id : '', ds: me.dressIdx });
   // 방장은 6초마다 사장님 기분을 맞춰 준다
   if (++hbCount % 3 === 0 && isHost()) send('boss', { m: Math.round(boss.mood), s: boss.sulky });
   // 테니스 복식 방장은 방 상태를 계속 알린다
@@ -2980,6 +2994,7 @@ function ensurePeer(id, d) {
     p.onOneshot = onOneshot;
     p.onChew = (q) => me.seat && q.seat && q.seat.table === me.seat.table && sound.crunch();
     addTag(p, p.name, 'peerTag');
+    p.dressIdx = typeof d.ds === 'number' ? d.ds : -1;
     // 처음 보면 알려 준 자리에 바로 둔다
     const seat = seatFromKey(d.s);
     if (seat && !seat.occupant) p.sitAt(seat);
@@ -3037,6 +3052,8 @@ function applyHi(r, d) {
     p.lk = d.lk;
     p.setLook(lookFromIdx(decodeLook(d.lk)));
   }
+  if (typeof d.ds === 'number' && d.ds !== p.dressIdx) p.dressIdx = d.ds;
+  syncDress(p);
   if (p.state === 'hop' || p.kickedOut || p.wc || p.tennis || (brawl && brawl.p === p)) return;
   if (typeof d.bz === 'string' && d.bz !== (p.bz || '')) return setPeerZone(p, d.bz, d.x, d.z);
   // 빌딩 의자. 놓친 앉기·일어서기를 맞춘다
@@ -3167,6 +3184,9 @@ function onNet(m) {
       p.lk = d.lk;
       p.setLook(lookFromIdx(decodeLook(d.lk)));
     }
+  } else if (m.t === 'dress') {
+    p.dressIdx = typeof d.ds === 'number' ? d.ds : -1;
+    syncDress(p);
   } else if (m.t === 'slapGo') {
     pungsunHold(p, staffOf(d.t));
   } else if (m.t === 'slap') {
@@ -3682,6 +3702,89 @@ function applyMyLook() {
   send('look', { lk: encodeLook(myLookIdx) });
 }
 $('#lookClose').onclick = () => $('#lookSheet').classList.remove('show');
+
+// ---------- 풍속의 밤 드레스 ----------
+// 가게에 들어오면 풍순이가 "오늘의 드레스를 골라주세요~" 하고 옷 고르는 창이 뜬다. 골라야 닫힌다
+// 신호 dress{ds}. 가게(bz '')에 있을 때만 입혀 보인다
+let dressSel = 0;
+
+function syncDress(p) {
+  const d = !p.bz && p.dressIdx >= 0 ? DRESSES[p.dressIdx] || null : null;
+  if ((p.dress || null) !== d) p.setDress(d);
+}
+
+// 미리보기 그림. 윗도리, 퍼진 치마, 숄, 망사 다리
+function dressSvg(d) {
+  const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+  const top = hex(d.top);
+  const skirt = d.skirt === 'leopard' ? '#c8913a' : hex(d.skirt);
+  // 치마 길이와 퍼짐
+  const sh = 10 + d.len * 100;
+  const bot = 30 + sh;
+  const dx = 8 + d.flare * 20;
+  const lc = d.legs === 'skin' ? '#f3cdb5' : d.legs === 'fishnet' ? '#2a1a20' : hex(d.legs);
+  let g = `<path d="M22 ${bot} V76 M30 ${bot} V76" stroke="${lc}" stroke-width="3.2"/>`;
+  g += `<path d="M18 8 q8 5 16 0 l2 22 h-20 z" fill="${top}"/>`;
+  g += `<path d="M16 30 h20 l${dx} ${sh} h-${20 + 2 * dx} z" fill="${skirt}"/>`;
+  if (d.skirt === 'leopard') for (const [x, k] of [[20, 0.2], [30, 0.4], [14, 0.7], [37, 0.75], [25, 0.85]]) g += `<circle cx="${x}" cy="${30 + sh * k}" r="1.8" fill="#3a2418"/>`;
+  if (d.belt) g += `<path d="M16 30 h20" stroke="${hex(d.belt)}" stroke-width="2"/>`;
+  if (d.boa) g += `<path d="M14 10 q12 9 24 0" stroke="${hex(d.boa)}" stroke-width="6" fill="none" stroke-linecap="round"/>`;
+  if (d.flower) g += `<circle cx="40" cy="6" r="4" fill="${hex(d.flower)}"/>`;
+  return `<svg viewBox="0 0 52 78" aria-hidden="true">${g}</svg>`;
+}
+
+function buildDressSheet() {
+  for (const [kind, box] of [['party', '#dressParty'], ['madam', '#dressMadam']]) {
+    const el = $(box);
+    el.innerHTML = '';
+    DRESSES.forEach((d, i) => {
+      if (d.kind !== kind) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dressOpt' + (i === dressSel ? ' on' : '');
+      b.innerHTML = dressSvg(d) + `<span>${d.name}</span>`;
+      b.onclick = () => {
+        dressSel = i;
+        buildDressSheet();
+      };
+      el.appendChild(b);
+    });
+  }
+}
+
+function openDress() {
+  dressSel = me.dressIdx >= 0 ? me.dressIdx : lastDressIdx;
+  buildDressSheet();
+  $('#dressSheet').classList.add('show');
+  say(server, '어서 오세요~ 오늘의 드레스를 골라주세요!', 3);
+}
+
+function setMyDress(i) {
+  me.dressIdx = i;
+  lastDressIdx = i;
+  dressPicked = true;
+  try {
+    localStorage.setItem('pungsok-dress', String(i));
+  } catch (e) {}
+  send('dress', { ds: i });
+  syncDress(me);
+}
+
+$('#dressGo').onclick = () => {
+  $('#dressSheet').classList.remove('show');
+  if (me.bz) return;
+  setMyDress(dressSel);
+  const d = DRESSES[dressSel];
+  toast(d.name + (d.kind === 'party' ? ' 드레스로 갈아입었어요' : ' 차림으로 갈아입었어요'));
+};
+
+// 가게에 들어왔는데 아직 옷을 안 골랐으면 고르는 창을 띄운다(빌딩에서 옴, 처음 가게로 시작, 테니스장에서 돌아옴)
+function dressCheck() {
+  if (me.bz || dressPicked || tennisOn || bldBusy) return;
+  if (!$('#intro').classList.contains('hide')) return;
+  if ($('#dressSheet').classList.contains('show')) return;
+  openDress();
+}
 
 // ---------- 오늘의 기록 ----------
 function openStats() {
@@ -4845,6 +4948,9 @@ function placeMe(code, key) {
   me.root.position.set(s.x + jx, 0, s.z + jz);
   me.yaw = me.targetYaw = s.yaw;
   me.bz = code;
+  // 빌딩에선 원래 옷. 다음에 가게 들어갈 때 다시 고른다
+  dressPicked = false;
+  syncDress(me);
   trigIn.clear();
   BLD.setActive(code);
   snapCam();
@@ -4886,11 +4992,12 @@ function startInBld() {
   setTimeout(() => toast('학동로 빌딩 4층이에요. ☰ 메뉴에서 풍속의 밤으로 갈 수 있어요'), 600);
 }
 
-// 가게로 돌아간다. now 면 화면 전환 없이 바로(테니스장 갈 때)
+// 가게로 돌아간다. now 면 화면 전환 없이 바로(테니스장 갈 때). 옷은 가게 안에서 고른다(dressCheck)
 function leaveBld(now) {
   if (!me.bz) return;
   const go = () => {
     me.bz = '';
+    syncDress(me);
     document.body.classList.remove('inbld');
     $('#elevSheet').classList.remove('show');
     me.path = [];
@@ -7161,6 +7268,7 @@ function setPeerZone(p, bz, x, z) {
   p.root.position.set(Number.isFinite(+x) && x !== undefined ? +x : s.x, 0, Number.isFinite(+z) && z !== undefined ? +z : s.z);
   if (!was && bz) logSystem(`${p.name}님이 학동로 빌딩에 갔어요`);
   else if (was && !bz) logSystem(`${p.name}님이 풍속의 밤으로 돌아왔어요`);
+  syncDress(p);
   updateBldHud();
 }
 
@@ -7265,6 +7373,7 @@ function tick(dt) {
   officeUpdate();
   paperUpdate(dt);
   paperBallUpdate(dt);
+  dressCheck();
   meetUpdate();
   coffeeRunUpdate();
   knockRunUpdate();
@@ -7278,6 +7387,7 @@ function tick(dt) {
   bldTriggers();
   workerTick(dt);
   W.update(dt, t);
+  XMAS.update(dt, t);
 
   for (let i = rings.length - 1; i >= 0; i--) {
     const r = rings[i];
@@ -7361,7 +7471,10 @@ frame();
 // 글꼴을 받은 뒤 간판을 다시 그린다
 if (document.fonts && document.fonts.load) {
   Promise.all([document.fonts.load('150px "Nanum Pen Script"'), document.fonts.load('34px "Gowun Dodum"')])
-    .then(() => W.redrawSign())
+    .then(() => {
+      W.redrawSign();
+      W.redrawBanner();
+    })
     .catch(() => {});
 }
 
@@ -7376,4 +7489,4 @@ if (QS.has('bar')) {
 }
 
 // 확인용. 주소에 ?debug 를 붙였을 때만 연다
-if (QS.has('debug')) window.__pungsok = { me, people, W, tableCheers, server, camera, controls, npcs, seated, noBloom: () => (bloom.enabled = false), renderer, goTo, orderFor: (kind) => staffFor(me.seat.table).jobs.push({ table: me.seat.table, kind }), yeil, staffFor, getYSulk: () => ySulk, sorryStaff, startParty, getParty: () => party, boss, setBossMood, pokeBoss, startJinsang, getKick: () => kick, bartender, startSlap, startBeat, goEomuk, beginDate, getDate: () => date, pickKick, getKickChoice: () => kickChoice, getKnockout: () => knockout, beginWoo, getWoo: () => woo, FUNG, startTease, sorryPungsun, getPSulk: () => pSulk, hdBegin, getHd: () => hd, heedong, isComfortDue: () => comfortDue, enterTennis, leaveTennis, tennis, doubles, getTL: () => TL, openLobby, hostStart, joinSlot, enterDoubles, getTennisMode: () => tennisMode, BLD, enterBld, leaveBld, bldMove, bldGo, openElev, rideElev, officeGo, throwPaper, callMeet, getMeet: () => meet, myOfficeAct, knockPungsun, pungsunW, WORKERS, getBrawl: () => brawl, isTennis: () => tennisOn, stats, tableGames, games, applyBan, runPuke, getNausea: () => nausea, myLookIdx: () => myLookIdx, peers, isHost, getRoom: () => ROOM, getRoam: () => roam, getYRoam: () => yRoam, pickStaff, onTerrace, wakeNap, getHdEv: () => hdEv, hdW, getBingo: () => bingo, getDet: () => det, getMtg: () => mtg, oyW, mtgSay, mtgFallback, inFinRoom, freezeCam: () => (camFollow = false), setCam: (tx, ty, tz, cx, cy, cz) => { camFollow = false; controls.minDistance = 0.5; controls.target.set(tx, ty, tz); lastTarget.copy(controls.target); camera.position.set(cx, cy, cz); }, sound, SERVER_HOME, step: (n) => { for (let i = 0; i < n; i++) tick(1 / 30); } };
+if (QS.has('debug')) window.__pungsok = { me, people, W, tableCheers, server, camera, controls, npcs, seated, noBloom: () => (bloom.enabled = false), renderer, goTo, orderFor: (kind) => staffFor(me.seat.table).jobs.push({ table: me.seat.table, kind }), yeil, staffFor, getYSulk: () => ySulk, sorryStaff, startParty, getParty: () => party, boss, setBossMood, pokeBoss, startJinsang, getKick: () => kick, bartender, startSlap, startBeat, goEomuk, beginDate, getDate: () => date, pickKick, getKickChoice: () => kickChoice, getKnockout: () => knockout, beginWoo, getWoo: () => woo, FUNG, startTease, sorryPungsun, getPSulk: () => pSulk, hdBegin, getHd: () => hd, heedong, isComfortDue: () => comfortDue, enterTennis, leaveTennis, tennis, doubles, getTL: () => TL, openLobby, hostStart, joinSlot, enterDoubles, getTennisMode: () => tennisMode, BLD, enterBld, leaveBld, bldMove, bldGo, openElev, rideElev, officeGo, throwPaper, callMeet, getMeet: () => meet, myOfficeAct, knockPungsun, pungsunW, WORKERS, getBrawl: () => brawl, isTennis: () => tennisOn, stats, tableGames, games, applyBan, runPuke, getNausea: () => nausea, myLookIdx: () => myLookIdx, peers, isHost, getRoom: () => ROOM, getRoam: () => roam, getYRoam: () => yRoam, pickStaff, onTerrace, wakeNap, getHdEv: () => hdEv, hdW, getBingo: () => bingo, getDet: () => det, getMtg: () => mtg, setMyDress, oyW, mtgSay, mtgFallback, inFinRoom, freezeCam: () => (camFollow = false), setCam: (tx, ty, tz, cx, cy, cz) => { camFollow = false; controls.minDistance = 0.5; controls.target.set(tx, ty, tz); lastTarget.copy(controls.target); camera.position.set(cx, cy, cz); }, sound, SERVER_HOME, step: (n) => { for (let i = 0; i < n; i++) tick(1 / 30); } };

@@ -105,6 +105,15 @@
   #bgGrid button:disabled { cursor: default; }
   #bgLast { font-size: 12px; opacity: 0.7; margin-top: 8px; min-height: 16px; }
   #detSheet { width: min(560px, calc(100vw - 24px)); }
+  #dressSheet { width: min(420px, calc(100vw - 24px)); z-index: 9; }
+  #dressSheet h4 { margin: 10px 0 6px; font-size: 12px; font-weight: 400; opacity: 0.7; }
+  .dressGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
+  .dressOpt { background: rgba(255, 220, 170, 0.08); border: 1px solid rgba(255, 220, 170, 0.16); border-radius: 12px; padding: 6px 2px 5px; font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .dressOpt svg { width: 34px; height: 50px; }
+  .dressOpt.on { background: rgba(255, 201, 138, 0.25); border-color: var(--warm); }
+  #dressFoot { display: flex; gap: 8px; margin-top: 12px; }
+  #dressFoot button { flex: 1; border-radius: 14px; padding: 11px 8px; font-size: 14px; }
+  #dressGo { background: var(--warm); color: #2a1a10; border: 0; }
   #detList { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
   #detList button { text-align: left; background: rgba(255, 220, 170, 0.08); border: 1px solid rgba(255, 220, 170, 0.16); border-radius: 12px; padding: 10px; font-size: 14px; }
   #detList small { display: block; opacity: 0.65; font-size: 12px; margin-top: 3px; }
@@ -504,6 +513,15 @@
     <button data-oy="nagP">풍순이 구박하기<small>화장 고칠 시간에 일 좀 해요</small></button>
   </div>
   <div class="hint">재무·경영지원팀 방 안에서는 그 자리에서 바로 구박해요. 세 번 연달아 구박하면 울면서 한동안 삐져요</div>
+</div>
+
+<div id="dressSheet" class="sheet pill">
+  <h3>오늘의 드레스를 골라주세요</h3>
+  <h4>파티 드레스</h4>
+  <div id="dressParty" class="dressGrid"></div>
+  <h4>마담 스타일</h4>
+  <div id="dressMadam" class="dressGrid"></div>
+  <div id="dressFoot"><button id="dressGo" type="button">이 옷으로 할게요</button></div>
 </div>
 
 <div id="hitSheet" class="sheet pill">

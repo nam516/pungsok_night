@@ -798,7 +798,8 @@ export function buildWorld(scene) {
     for (const L of W.lights) L.light.intensity = L.base * (0.92 + 0.08 * Math.sin(t * 7 + L.ph) * Math.sin(t * 3.1 + L.ph));
     const s = W.strands;
     for (let i = 0; i < s.n; i += 3) {
-      s.mesh.setColorAt(i, col.set(0xffc47a).multiplyScalar(1.8 + 1.0 * (0.5 + 0.5 * Math.sin(t * 1.2 + s.ph[i]))));
+      // 연말 장식(xmas.js)이 색을 정해 두면 그 색으로 깜빡인다
+      s.mesh.setColorAt(i, col.set(s.cols ? s.cols[i] : 0xffc47a).multiplyScalar(1.8 + 1.0 * (0.5 + 0.5 * Math.sin(t * 1.2 + s.ph[i]))));
     }
     s.mesh.instanceColor.needsUpdate = true;
   };
